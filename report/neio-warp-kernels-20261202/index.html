@@ -1,0 +1,217 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>NeIO: iteration in Warp kernels, network in PyTorch</title><style>
+:root{--fg:#1a1a1a;--mut:#666;--bd:#e3e3e3;--acc:#ff7043;--bg:#fafafa}
+*{box-sizing:border-box} body{font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+color:var(--fg);max-width:1040px;margin:0 auto;padding:32px 24px;background:#fff}
+h1{font-size:28px;margin:0 0 4px} h2{font-size:20px;margin:34px 0 8px;border-bottom:2px solid var(--acc);padding-bottom:4px}
+h3{font-size:16px;margin:20px 0 4px;color:#333} .sub{color:var(--mut);margin:0 0 18px}
+table{border-collapse:collapse;width:100%;margin:10px 0;font-size:13.5px}
+th,td{border:1px solid var(--bd);padding:6px 9px;text-align:left;vertical-align:top} th{background:var(--bg)}
+td.n,th.n{text-align:right;white-space:nowrap}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:16px 0}
+.card{border:1px solid var(--bd);border-radius:10px;padding:14px} .card .n{font-size:22px;font-weight:700;color:var(--acc)}
+.card .l{font-size:12.5px;color:var(--mut)} code{background:var(--bg);padding:1px 5px;border-radius:4px;font-size:13px}
+.note{background:var(--bg);border-left:3px solid var(--acc);padding:10px 14px;border-radius:0 8px 8px 0;margin:12px 0;font-size:14px}
+.wrap{overflow-x:auto} li{margin:2px 0}
+</style></head><body>
+<h1>NeIO: iteration in Warp kernels, network in PyTorch</h1>
+<p class="sub">Result of the try "Warp utility + PyTorch network" for <code>SolverNeIO</code> in newton-neural. The change is in the
+upstream pull request <a href="https://github.com/newton-physics/newton-neural/pull/2">newton-physics/newton-neural#2</a>, head
+<code>ce28f95</code>. NVIDIA L40, Warp 1.17.0, PyTorch 2.11.0+cu128, Newton 1.8.0. 2026-12-02.</p>
+
+<div class="cards"><div class="card"><div class="n">3.27x</div><div class="l">Chain, 6 bodies: 3.03 to 0.93 ms per captured step</div></div><div class="card"><div class="n">1.84x</div><div class="l">Cloth, 1,089 particles: 2.18 to 1.19 ms per captured step</div></div><div class="card"><div class="n">1.38x</div><div class="l">Cloth, 10,201 particles: 4.87 to 3.54 ms per captured step</div></div><div class="card"><div class="n">1.15x</div><div class="l">Cloth, 100,489 particles: 39.06 to 34.03 ms per captured step</div></div></div>
+
+<p class="note"><b>Main result.</b> It works. With the default settings (<code>tf32</code>, compiled network) the captured step is
+faster on every scene measured, from 3.3 times on a small chain to 1.15 times on a cloth of 100,489 particles. The network
+still runs in PyTorch and still uses the tensor cores. The math did not change: each kernel agrees with the PyTorch formula it
+replaces to float32 rounding.</p>
+
+<h2>1. What was tried</h2>
+<ul>
+<li>Before: one iteration ran the network and many small PyTorch operations around it (gradient, gradient RMS, node inputs,
+step, history). Counted with the PyTorch profiler: 276 operations per iteration for the chain, 93 for the cloth. On a small scene
+the number of these operations sets the step time.</li>
+<li>Now: these operations are Warp kernels. One thread per body or particle, and one reduction per group. A body iteration has
+11 kernel launches and 2 zero fills; a particle iteration has 12 and 2, plus the frame fit that was a kernel before. The profiler
+counts 2 PyTorch operations per iteration outside the network.</li>
+<li>The network is unchanged PyTorch code. So <code>tf32</code>, <code>fp16</code>, <code>bf16</code> and <code>compile</code> work
+as before, and the first-call check is the same.</li>
+<li>Also moved, as asked: the PyTorch lines of the solver iteration (filter of the update, copy into the Warp array, choice
+between the truncated and the full update, particle displacement) and the clamp of the carried step scale at the step start.</li>
+<li>Also moved: the history reset of the masked worlds.</li>
+<li>No new option. The kernels replace the PyTorch code, so there is one path.</li>
+<li>The rigid kernels are new code for the retrained rigid method. The port's rigid kernels were for the removed method and were
+not used.</li>
+</ul>
+
+<h2>2. Step time with the default settings</h2>
+<p>One captured step (CUDA graph replay) with 10 iterations, time step 1/240 s. Median of 3 alternating rounds; in each
+round a value is the median of 9 samples of 20 replays of a pair of steps. "Before" is the first commit of the upstream pull request, with PyTorch around the network.
+The last column is the earlier branch that runs the network in Warp and keeps the PyTorch operations around it.</p>
+<div class="wrap"><table>
+<tr><th>Scene</th><th class=n>Before: all PyTorch</th><th class=n>Now: Warp kernels + PyTorch network</th><th class=n>Gain</th>
+<th class=n>For comparison: Warp network, PyTorch around it (<code>fp32</code>)</th></tr>
+<tr><td>Chain, 6 bodies</td><td class=n>3.03 ms</td><td class=n><b>0.93 ms</b></td><td class=n><b>3.27x</b></td><td class=n>2.91 ms</td></tr>
+<tr><td>Cloth, 1,089 particles</td><td class=n>2.18 ms</td><td class=n><b>1.19 ms</b></td><td class=n><b>1.84x</b></td><td class=n>2.47 ms</td></tr>
+<tr><td>Cloth, 10,201 particles</td><td class=n>4.87 ms</td><td class=n><b>3.54 ms</b></td><td class=n><b>1.38x</b></td><td class=n>6.82 ms</td></tr>
+<tr><td>Cloth, 100,489 particles</td><td class=n>39.06 ms</td><td class=n><b>34.03 ms</b></td><td class=n><b>1.15x</b></td><td class=n>54.49 ms</td></tr>
+</table></div>
+<ul>
+<li>Small scenes gain most: the step was bound by the count of small operations.</li>
+<li>On the largest cloth the network dominates the step. The gain there is what the operations around the network cost before.</li>
+<li>The Warp network path does not use the tensor cores (true float32), so it is the slowest on large cloth.</li>
+</ul>
+
+<h2>3. All precision settings</h2>
+<p>Captured step in ms. "Range" is the lowest and the highest round.</p>
+<div class="wrap"><table>
+<tr><th>Scene</th><th>Network setting</th><th class=n>Before</th><th class=n>Range</th><th class=n>Now</th><th class=n>Range</th>
+<th class=n>Gain</th></tr>
+<tr><td>Chain, 6 bodies</td><td><code>fp32</code></td><td class=n>3.09</td><td class=n>3.09 to 3.09</td><td class=n>0.98</td><td class=n>0.98 to 0.99</td><td class=n>3.14x</td></tr>
+<tr><td>Chain, 6 bodies</td><td><code>tf32</code></td><td class=n>3.27</td><td class=n>3.27 to 3.27</td><td class=n>1.15</td><td class=n>1.15 to 1.15</td><td class=n>2.84x</td></tr>
+<tr><td>Chain, 6 bodies</td><td><code>tf32</code>, compiled</td><td class=n>3.03</td><td class=n>3.03 to 3.03</td><td class=n>0.93</td><td class=n>0.93 to 0.93</td><td class=n>3.27x</td></tr>
+<tr><td>Cloth, 1,089 particles</td><td><code>fp32</code></td><td class=n>2.55</td><td class=n>2.55 to 2.55</td><td class=n>1.55</td><td class=n>1.55 to 1.58</td><td class=n>1.64x</td></tr>
+<tr><td>Cloth, 1,089 particles</td><td><code>tf32</code></td><td class=n>2.36</td><td class=n>2.36 to 2.37</td><td class=n>1.37</td><td class=n>1.37 to 1.37</td><td class=n>1.73x</td></tr>
+<tr><td>Cloth, 1,089 particles</td><td><code>tf32</code>, compiled</td><td class=n>2.18</td><td class=n>2.18 to 2.18</td><td class=n>1.19</td><td class=n>1.18 to 1.19</td><td class=n>1.84x</td></tr>
+<tr><td>Cloth, 10,201 particles</td><td><code>fp32</code></td><td class=n>6.27</td><td class=n>6.27 to 6.28</td><td class=n>4.93</td><td class=n>4.93 to 4.96</td><td class=n>1.27x</td></tr>
+<tr><td>Cloth, 10,201 particles</td><td><code>tf32</code></td><td class=n>5.13</td><td class=n>5.13 to 5.13</td><td class=n>3.80</td><td class=n>3.79 to 3.80</td><td class=n>1.35x</td></tr>
+<tr><td>Cloth, 10,201 particles</td><td><code>tf32</code>, compiled</td><td class=n>4.87</td><td class=n>4.87 to 4.87</td><td class=n>3.54</td><td class=n>3.54 to 3.54</td><td class=n>1.38x</td></tr>
+<tr><td>Cloth, 100,489 particles</td><td><code>fp32</code></td><td class=n>53.16</td><td class=n>53.16 to 53.18</td><td class=n>48.27</td><td class=n>48.23 to 48.27</td><td class=n>1.10x</td></tr>
+<tr><td>Cloth, 100,489 particles</td><td><code>tf32</code></td><td class=n>43.05</td><td class=n>43.05 to 43.05</td><td class=n>37.95</td><td class=n>37.95 to 37.96</td><td class=n>1.13x</td></tr>
+<tr><td>Cloth, 100,489 particles</td><td><code>tf32</code>, compiled</td><td class=n>39.06</td><td class=n>39.03 to 39.08</td><td class=n>34.03</td><td class=n>34.02 to 34.04</td><td class=n>1.15x</td></tr>
+</table></div>
+
+<h2>4. Step time outside a capture</h2>
+<p>A step that is not replayed from a CUDA graph pays the Python cost of every launch. Default settings.</p>
+<div class="wrap"><table>
+<tr><th>Scene</th><th class=n>Before</th><th class=n>Range</th><th class=n>Now</th><th class=n>Range</th><th class=n>Gain</th></tr>
+<tr><td>Chain, 6 bodies</td><td class=n>29.9 ms</td><td class=n>28.77 to 30.78</td><td class=n>10.3 ms</td><td class=n>10.07 to 10.50</td><td class=n>2.90x</td></tr>
+<tr><td>Cloth, 1,089 particles</td><td class=n>18.2 ms</td><td class=n>17.66 to 18.83</td><td class=n>10.4 ms</td><td class=n>10.22 to 10.43</td><td class=n>1.76x</td></tr>
+<tr><td>Cloth, 10,201 particles</td><td class=n>18.5 ms</td><td class=n>17.60 to 19.08</td><td class=n>10.6 ms</td><td class=n>10.33 to 10.68</td><td class=n>1.74x</td></tr>
+<tr><td>Cloth, 100,489 particles</td><td class=n>40.0 ms</td><td class=n>39.94 to 39.97</td><td class=n>34.6 ms</td><td class=n>34.61 to 34.65</td><td class=n>1.15x</td></tr>
+</table></div>
+<ul>
+<li>These times are bound by Python, not by the GPU: up to 10,201 particles the step takes about 10 ms now, whatever the scene.</li>
+<li>A Warp launch costs about 28 microseconds of Python on this machine, a PyTorch operation about 6. The kernels are far fewer
+than the operations they replace, so the step is faster here too.</li>
+<li>The port recorded its launches once and replayed them to cut the launch cost. That is not done here; see decision 2.</li>
+</ul>
+
+<h2>5. Is the math the same?</h2>
+<h3>5.1 Each kernel against the formula it replaces</h3>
+<p>Four scenes (chain with two free boxes; chain with one step scale per articulation; cloth with a pinned edge; box on the ground
+with a cloth), 20 steps of 10 iterations each, CUDA and CPU. In every iteration the output of each kernel was compared with the
+replaced PyTorch formula on the same inputs. The value is the largest difference over all iterations, relative to the largest
+entry of the array.</p>
+<div class="wrap"><table>
+<tr><th>Quantity</th><th class=n>Largest difference</th></tr>
+<tr><td>Rigid: history turned with the body</td><td class=n>7e-8</td></tr>
+<tr><td>Rigid: gradient in the body frame</td><td class=n>1e-7</td></tr>
+<tr><td>Rigid: node inputs (with the force and torque RMS per object)</td><td class=n>2e-7</td></tr>
+<tr><td>Rigid: step in the world frame</td><td class=n>1e-7</td></tr>
+<tr><td>Deformable: gradient</td><td class=n>0 (bit-equal)</td></tr>
+<tr><td>Deformable: node inputs (with the gradient RMS per group and the local frames)</td><td class=n>4e-7</td></tr>
+<tr><td>Deformable: step in the world frame</td><td class=n>7e-6</td></tr>
+<tr><td>Stored history and step scale, both optimizers</td><td class=n>0 (bit-equal to the stored inputs)</td></tr>
+</table></div>
+<ul>
+<li>The differences are float32 rounding: another order of a sum, and fused multiply-adds in the compiled kernel.</li>
+<li>Not exercised by these scenes: a body update that the solver shortens, a value that is not finite, a reset. Unit tests cover
+these three (section 5.3).</li>
+</ul>
+<h3>5.2 Trajectories</h3>
+<p>The iteration amplifies a rounding difference, so two runs drift apart over the steps. The test is that the kernel path
+drifts from the old path no more than the old path drifts from itself between CPU and CUDA. Largest difference of the positions,
+relative to the largest coordinate, <code>fp32</code>, not compiled.</p>
+<div class="wrap"><table>
+<tr><th>Scene, after step</th><th class=n>Old path: CPU against CUDA</th><th class=n>Old against new, CPU</th>
+<th class=n>Old against new, CUDA</th></tr>
+<tr><td>Chain with two boxes, 1</td><td class=n>6e-9</td><td class=n>1e-9</td><td class=n>1e-10</td></tr>
+<tr><td>Chain with two boxes, 20</td><td class=n>8e-4</td><td class=n>2e-3</td><td class=n>2e-3</td></tr>
+<tr><td>Chain, scale per articulation, 1</td><td class=n>2e-10</td><td class=n>6e-10</td><td class=n>8e-10</td></tr>
+<tr><td>Chain, scale per articulation, 20</td><td class=n>3e-3</td><td class=n>4e-3</td><td class=n>1e-3</td></tr>
+<tr><td>Cloth, 1</td><td class=n>3e-6</td><td class=n>1e-6</td><td class=n>3e-6</td></tr>
+<tr><td>Cloth, 20</td><td class=n>2e-4</td><td class=n>2e-4</td><td class=n>2e-4</td></tr>
+<tr><td>Box with cloth, particles, 1</td><td class=n>4e-5</td><td class=n>2e-6</td><td class=n>9e-6</td></tr>
+<tr><td>Box with cloth, particles, 20</td><td class=n>2e-3</td><td class=n>3e-3</td><td class=n>3e-3</td></tr>
+</table></div>
+<p>The old and the new path differ by the same order as the old path on two devices. I see no sign of a different method.</p>
+<h3>5.3 Tests</h3>
+<ul>
+<li>Complete suite of newton-neural on the head of the pull request (<code>ce28f95</code>), L40: 853 tests in 1482 s, 1 skipped,
+1 failure. The failure is <code>test_compiled_loss_under_either_autocast_type_cuda</code> of the host, which also fails on
+<code>main</code> on this machine.</li>
+<li>CI of the pull request on that head: the unit tests pass on Python 3.11 and 3.12 (CPU only).</li>
+<li>The tests that compared the PyTorch formulas with the tensors recorded from the training code now run the kernels against
+the same recordings: node inputs of the rigid network, history transport, update of the deformable network, RMS per object and
+part.</li>
+<li>Three new tests: the history store with a window of 3 and two groups that restart; the direction of a shortened body update;
+the filters of the solver.</li>
+</ul>
+
+<h3>5.4 Two failures in the CI of the pull request, both fixed</h3>
+<ul>
+<li><code>test_distance_joint_holds_a_body_cpu</code> failed on the first head. Cause: my test, not the solver. Its helper ran
+forward kinematics with the default joint coordinates, which puts both linked boxes on their anchors. So the test simulated a box
+that falls 0.3 m and is caught, and the result depended on the arithmetic of the machine. From the poses of the scene both joints
+stay within 0.28 mm of their length on CPU and CUDA. The test now asks 1 mm in every step.</li>
+<li><code>test_no_kernel_compiles_an_adjoint</code> failed on the head with the kernels. The host compiles no kernel with a backward
+pass, and the new kernel module did not switch it off. One line fixes it; the step times are the same with it.</li>
+</ul>
+
+<h2>6. What changed in the code</h2>
+<div class="wrap"><table>
+<tr><th>File</th><th>Change</th></tr>
+<tr><td><code>newton_neural/_src/neio/optimizer_kernels.py</code> (new, 538 lines)</td><td>18 kernels and 11 functions: gradient,
+gradient RMS, history transport, node inputs, step, direction of the applied update, history store, carry clamp, reset.</td></tr>
+<tr><td><code>neio/kernels.py</code></td><td>5 kernels for the solver: two filters, the choice of the update that was not
+truncated, the particle displacement, the applied particle update.</td></tr>
+<tr><td><code>neio/learned.py</code>, <code>rigid.py</code>, <code>deformable.py</code></td><td><code>iterate</code>,
+<code>commit</code> and <code>reset</code> launch the kernels. The history tensors keep their names and get a Warp view of the same
+memory.</td></tr>
+<tr><td><code>solvers/solver_neio.py</code></td><td>The iteration has no PyTorch operation left. The two mask tensors and
+<code>_pending_displacement</code> are gone; the kernels read the mass and the flags of the model.</td></tr>
+<tr><td><code>neio/network.py</code>, <code>rigid.py</code></td><td>Removed: the PyTorch functions <code>object_rms</code>,
+<code>group_rms</code>, <code>history_features</code>, <code>soft_clip</code> and the quaternion helpers. The kernels are the one
+implementation.</td></tr>
+<tr><td><code>notes/neio/neio.md</code></td><td>New chapter 5: old and new, data structures, pseudo code, forks, questions.</td></tr>
+</table></div>
+<p>What stays PyTorch: the network, the setup once per model, the checkpoint loading, the first-call check.</p>
+
+<h2>7. Decisions for you</h2>
+<div class="wrap"><table>
+<tr><th>#</th><th>Question</th><th>As built</th><th>Other option</th></tr>
+<tr><td>1</td><td>Who owns the history arrays?</td><td>PyTorch tensors own the memory and the kernels take Warp views. The
+attribute names stay as they were.</td><td>Warp arrays of the optimizer own it and the network takes tensor views, as a Newton
+solver holds its arrays. Same speed.</td></tr>
+<tr><td>2</td><td>Is the step outside a capture important?</td><td>Plain <code>wp.launch</code>, one kernel per formula (11 launches
+for a body iteration), as <code>SolverVBD</code> launches.</td><td>Recorded launches and fused kernels for small scenes, as the
+port. Faster outside a capture, more code, and not the way <code>SolverVBD</code> launches.</td></tr>
+<tr><td>3</td><td>Result type of <code>iterate</code> for an own optimizer of a user</td><td>A contiguous float32 tensor on the device of
+the model. The solver reads it through a Warp view.</td><td>Convert any tensor first, at the cost of a PyTorch operation.</td></tr>
+<tr><td>4</td><td>The pull request in your fork with the Warp network backend (<code>WarpInference</code>)</td><td>It is stacked on the
+branch of the upstream PR, which now holds the kernels. It touches the same files and needs a rebase.</td><td>Rebase it onto the
+kernels and keep it as an option for a step with no PyTorch operation, or close it. On the scenes measured it is slower than the
+default at every size.</td></tr>
+</table></div>
+
+<h2>8. Limits</h2>
+<ul>
+<li>One machine, a shared L40. The captured times repeat within about 1 % between rounds, with the outliers that the range
+columns show.</li>
+<li>Four scenes, one rigid and three cloth sizes. No scene with tets, self-contact or many worlds was timed.</li>
+<li>The reductions per group use atomic adds, so a float sum depends on the thread order. PyTorch's <code>index_add_</code> on
+CUDA has the same property.</li>
+<li>The convergence of the networks is as before. This change is about speed only.</li>
+</ul>
+
+<h2>9. Links</h2>
+<ul>
+<li>Earlier page, the Warp network backend and its review:
+<a href="../neio-warp-inference-review-20261202/">neio-warp-inference-review-20261202</a></li>
+<li>Upstream PR of the solver: <a href="https://github.com/newton-physics/newton-neural/pull/2">newton-physics/newton-neural#2</a></li>
+<li>Design chapter: <code>notes/neio/neio.md</code>, chapter 5, on the local work branch <code>ankac/neio-warp-kernels</code>
+(the upstream pull request has the code without the notes).</li>
+</ul>
+</body></html>
