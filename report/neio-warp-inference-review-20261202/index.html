@@ -1,0 +1,182 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Warp inference backend of NeIO: review and move to newton-neural</title><style>
+:root{--fg:#1a1a1a;--mut:#666;--bd:#e3e3e3;--acc:#ff7043;--bg:#fafafa}
+*{box-sizing:border-box} body{font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+color:var(--fg);max-width:1040px;margin:0 auto;padding:32px 24px;background:#fff}
+h1{font-size:28px;margin:0 0 4px} h2{font-size:20px;margin:34px 0 8px;border-bottom:2px solid var(--acc);padding-bottom:4px}
+h3{font-size:16px;margin:20px 0 4px;color:#333} .sub{color:var(--mut);margin:0 0 18px}
+table{border-collapse:collapse;width:100%;margin:10px 0;font-size:13.5px}
+th,td{border:1px solid var(--bd);padding:6px 9px;text-align:left;vertical-align:top} th{background:var(--bg)}
+td.n,th.n{text-align:right;white-space:nowrap}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:16px 0}
+.card{border:1px solid var(--bd);border-radius:10px;padding:14px} .card .n{font-size:22px;font-weight:700;color:var(--acc)}
+.card .l{font-size:12.5px;color:var(--mut)} code{background:var(--bg);padding:1px 5px;border-radius:4px;font-size:13px}
+.note{background:var(--bg);border-left:3px solid var(--acc);padding:10px 14px;border-radius:0 8px 8px 0;margin:12px 0;font-size:14px}
+.p0{color:#c62828;font-weight:700} .p1{color:#ef6c00;font-weight:700} .p2{color:#546e7a;font-weight:700}
+.wrap{overflow-x:auto} li{margin:2px 0}
+</style></head><body>
+<h1>Warp inference backend of NeIO: review and move to newton-neural</h1>
+<p class="sub">Review of the Warp backend on the port branch (commits <code>e812de1cb</code>, <code>2aff9356f</code>), and its first
+version as shared inference infrastructure in newton-neural. NVIDIA L40, Warp 1.17.0, PyTorch 2.11.0+cu128. 2026-12-02.</p>
+
+<div class="cards">
+<div class="card"><div class="n">Fits if narrowed</div><div class="l">Fit verdict for a shared inference layer</div></div>
+<div class="card"><div class="n">4e-7</div><div class="l">largest difference to PyTorch in IEEE float32 (direction, 1 to 5,000 nodes, CUDA and CPU)</div></div>
+<div class="card"><div class="n">2.93 vs 3.03 ms</div><div class="l">captured step, chain of 6 bodies: Warp network against the default PyTorch path</div></div>
+<div class="card"><div class="n">54.3 vs 39.0 ms</div><div class="l">captured step, cloth of 100,489 particles: Warp network against the default PyTorch path</div></div>
+</div>
+
+<p class="note"><b>Main result.</b> The matrix kernels are correct and are true float32. But the network in Warp alone does not make
+the step faster. The port's 3 times faster step came from the kernels around the network: the node inputs, the update and the
+history. Those kernels implement the rigid method that was removed, so they must be written again before they can move.</p>
+
+<h2>1. What was reviewed</h2>
+<ul>
+<li>Branch <code>ankac/neio-port-impl</code>, range <code>8d666ead3..2aff9356f</code>: 2,341 added lines in 12 files.</li>
+<li><code>experiments/neio/warp_network.py</code> (213 lines): the network as recorded Warp launches.</li>
+<li><code>experiments/neio/warp_optimizer.py</code> (600 lines): node inputs, update, history and a cache of recorded launches.</li>
+<li><code>solver.py</code>, <code>learned.py</code>, <code>rigid.py</code>, <code>deformable.py</code>: the switch <code>inference="warp"</code>.</li>
+<li><code>tests/test_warp.py</code> (6 tests), <code>benchmark.py</code>, two result files.</li>
+</ul>
+<p>Method: I read the complete range, traced the data through each mode, wrote down candidate findings, and then ran probes on the
+port and measurements on the moved code. The port branch has no pull request and no earlier review, so the commit messages and the
+README are the stated intent. I did not rerun the port's own test file.</p>
+
+<h2>2. How the backend works</h2>
+<ul>
+<li><b>Build once.</b> At bind, <code>WarpNetwork</code> walks the layers of the PyTorch network and records one Warp launch per layer
+(<code>record_cmd=True</code>). The weights are read in place from the PyTorch parameters. A step replays the launches.</li>
+<li><b>Linear layer, up to 16 rows.</b> One block of 32 threads per output value. The threads share the dot product.</li>
+<li><b>Linear layer, more rows.</b> One block of 128 threads per tile of rows and output columns. The input columns run in chunks
+through <code>wp.tile_matmul</code>. A tile that reaches past the array reads zeros.</li>
+<li><b>Layer norm.</b> One block per row, with tile sums for the mean and the variance.</li>
+<li><b>Neighbour mean and group mean.</b> Sums over index lists. The group mean splits its sum over the 32 threads of a block.</li>
+<li><b>Around the network.</b> Kernels build the node inputs, turn the output into the update, and store the history. A cache keeps
+the recorded launches of these kernels and of the force kernels of the solver, and binds changed arguments again.</li>
+</ul>
+
+<h2>3. Findings</h2>
+<p>P0 blocks the move. P1 should be handled before a merge. P2 is an observation or a question. "Shown" means a probe or a
+measurement confirms it. "Read" means it follows from the code and was not run.</p>
+<div class="wrap"><table>
+<tr><th>#</th><th>Priority</th><th>Where</th><th>Problem</th><th>Impact</th><th>Evidence</th></tr>
+<tr><td>1</td><td><span class="p0">P0</span> for the move</td><td><code>warp_optimizer.py</code>: <code>_rigid_gradient</code>, <code>_rigid_features</code>,
+<code>_rigid_features_small</code>, <code>_rigid_update</code>, <code>_prepare_commit</code></td>
+<td>The rigid kernels implement the rigid method that newton-neural removed: lever, arc unit, six step scales, one gradient RMS over
+six columns, the update as history, no turn of the history with the body.</td>
+<td>They cannot be carried. The retrained method needs new kernels: force and torque RMS per articulation, two step scales, the
+direction as history, history transport, carry bound.</td><td>Read, against <code>newton_neural/_src/neio/rigid.py</code>.</td></tr>
+<tr><td>2</td><td><span class="p1">P1</span></td><td><code>README.md</code>, <code>acceleration_results.json</code>, <code>benchmark.py</code></td>
+<td>The speed claim is about the whole Warp path. The network kernels give a small part of it. The benchmark has 6 bodies and
+1,089 particles only, and compares with PyTorch float32, not with TF32.</td>
+<td>A reader takes the matrix kernels for the source of the gain. At scale they are not faster than PyTorch.</td>
+<td>Shown. Port's own phase times, chain: network 0.054 to 0.037 ms; inputs with network 0.144 to 0.048 ms; history 0.061 to
+0.008 ms. Section 5 has the measurement on the moved code.</td></tr>
+<tr><td>3</td><td><span class="p1">P1</span></td><td><code>solver.py</code>, six places</td>
+<td>The solver tests <code>inference == "warp"</code> and calls private members of the optimizer (<code>_warp.filter_update</code>,
+<code>_warp.select_truncated</code>, <code>_warp.add_displacement</code>).</td>
+<td>Two code paths in every phase of the step. An own optimizer cannot use the fast path through <code>iterate</code> and
+<code>commit</code>.</td><td>Read.</td></tr>
+<tr><td>4</td><td><span class="p1">P1</span></td><td><code>warp_network.py:137-203</code></td>
+<td>The structure of the network is written a second time. Nothing at run time compares it with <code>NeIONetwork.forward</code>.</td>
+<td>A change to one of the two gives a wrong result without an error.</td><td>Read. Only the tests compare the two.</td></tr>
+<tr><td>5</td><td><span class="p1">P1</span></td><td><code>warp_network.py:126</code>, <code>:118-121</code></td>
+<td>On the CPU the kernel build fails: an argument of <code>_controller</code> is named <code>new</code>. There is no check and no
+message for the CPU. Past that, <code>_pool</code> steps by the number 32 while a tiled launch has one thread per block on the
+CPU.</td>
+<td><code>inference="warp"</code> on a CPU model ends with "CPU kernel build failed". With the name fixed, the group mean would
+sum one node in 32.</td><td>Build failure shown by probe. The wrong sum is read, not run.</td></tr>
+<tr><td>6</td><td><span class="p1">P1</span></td><td><code>_linear_kernel</code> with <code>tile_matmul</code></td>
+<td>The first use with an empty kernel cache is slow. The result files report times with a warm cache only.</td>
+<td>About 100 s before the first step of a cloth-size network on a new machine or after a Warp update.</td>
+<td>Shown on the moved code: 100.1 s for the deformable network with 1,089 nodes, 1.7 s for the rigid network with 6 bodies,
+under 1 s with a warm cache.</td></tr>
+<tr><td>7</td><td><span class="p2">P2</span></td><td><code>warp_network.py</code>: <code>view</code></td>
+<td><code>wp.from_torch</code> gives each parameter that trains a gradient array.</td>
+<td>None in the port, whose loader turns the gradients off. A shared layer would double the parameter memory of a model that
+trains.</td><td>Shown: 24 of 24 parameters had a <code>.grad</code> tensor after the build.</td></tr>
+<tr><td>8</td><td><span class="p2">P2</span></td><td><code>warp_network.py:83</code>, <code>:145-175</code></td>
+<td>The layer norm uses 1e-5 and not the value of the layer. A layer without bias, another activation or another GELU form is
+not refused.</td><td>Wrong numbers for a network other than the two of NeIO.</td><td>Read.</td></tr>
+<tr><td>9</td><td><span class="p2">P2</span></td><td><code>warp_network.py:160-168</code></td>
+<td>The tile sizes are numbers measured for the widths 96 and 384 on one L40. The rigid width 192 uses a default.</td>
+<td>No evidence for other widths or other GPUs.</td><td>Read.</td></tr>
+<tr><td>10</td><td><span class="p2">P2</span></td><td><code>tests/test_warp.py</code></td>
+<td>The tests need CUDA and are skipped without it. The largest cases have 33 bodies and 257 particles.</td>
+<td>No coverage on a CPU-only CI runner, none for large models.</td><td>Read.</td></tr>
+<tr><td>11</td><td><span class="p2">P2</span></td><td><code>_LaunchCache</code>, <code>solver.py</code></td>
+<td>When one optimizer uses Warp, all force launches of the solver go through the cache, also for the other optimizer. The cache
+key is the kernel, so two call sites of one kernel bind their arguments again on every call.</td>
+<td>A question on scope, not a defect. The port measured its effect on a captured step as 8 % and 4 %.</td><td>Read.</td></tr>
+</table></div>
+
+<h3>What holds</h3>
+<ul>
+<li><b>Float32.</b> The Warp network equals PyTorch in IEEE float32 within 4e-7 on the direction, for 6 to 5,000 nodes and both
+widths. PyTorch TF32 is 5e-4 away. So the statement "all arithmetic remains FP32" is correct.</li>
+<li><b>Tile borders.</b> Row counts on both sides of each switch and tiles that are not full give the same result.</li>
+<li><b>Capture.</b> The recorded launches replay inside a CUDA graph.</li>
+</ul>
+
+<h3>Fit</h3>
+<p><b>Fits if narrowed.</b> The layer is small, has no new dependency, and gives newton-neural a network path without PyTorch
+operators. But the layer alone brings no speed, and the part that brings speed is bound to one optimizer. The narrow form: an
+opt-in backend, checked against PyTorch on its first call, with the kernels around the network as the next step.</p>
+
+<h2>4. What moved to newton-neural</h2>
+<div class="wrap"><table>
+<tr><th></th><th>Port</th><th>newton-neural, branch <code>ankac/neio-warp-inference</code></th></tr>
+<tr><td>Place</td><td><code>WarpNetwork</code>, built for <code>NeIONetwork</code> only</td>
+<td><code>WarpInference</code> in <code>newton_neural/_src/core/warp_inference.py</code>, public in <code>newton_neural.models</code>.
+Methods: <code>linear</code>, <code>layer_norm</code>, <code>sequential</code>, <code>segment_mean</code>, <code>launch</code>, <code>run</code>.</td></tr>
+<tr><td>Network structure</td><td>Second copy inside the Warp class</td>
+<td><code>record_warp_inference</code> next to <code>NeIONetwork.forward</code></td></tr>
+<tr><td>Switch</td><td><code>inference="warp"</code> per optimizer, six branches in the solver</td>
+<td><code>SolverNeIO(backend="warp")</code> beside <code>precision</code> and <code>compile</code>. No branch in the step.</td></tr>
+<tr><td>Check at run time</td><td>none</td><td>The first network call is compared with the eager PyTorch network (limit 1e-4)</td></tr>
+<tr><td>CPU</td><td>build fails</td><td>works, tested</td></tr>
+<tr><td>Parameters that train</td><td>get a gradient array</td><td>no gradient array, tested</td></tr>
+<tr><td>Layer it does not have</td><td>not checked</td><td>raises at build time, tested</td></tr>
+<tr><td>Other models</td><td>none</td><td>A test runs the layers of <code>BackboneMLP</code> through <code>sequential</code>. <code>NeRDStepper</code> is not wired.</td></tr>
+<tr><td>Kernels around the network, launch cache</td><td>present</td><td>not carried (findings 1 and 11)</td></tr>
+</table></div>
+
+<h2>5. Measured on the moved code</h2>
+<p>One captured step with 10 iterations, median of 7 samples of 10 replays, one run, GPU otherwise idle. The node inputs, the
+update and the history are PyTorch code in all four columns.</p>
+<table>
+<tr><th>Scene</th><th class="n">PyTorch fp32</th><th class="n">PyTorch tf32</th><th class="n">PyTorch tf32 compiled (default)</th><th class="n">Warp fp32</th></tr>
+<tr><td>Chain, 6 bodies</td><td class="n">3.09 ms</td><td class="n">3.27 ms</td><td class="n">3.03 ms</td><td class="n">2.93 ms</td></tr>
+<tr><td>Cloth, 1,089 particles</td><td class="n">2.55 ms</td><td class="n">2.36 ms</td><td class="n">2.18 ms</td><td class="n">2.47 ms</td></tr>
+<tr><td>Cloth, 10,201 particles</td><td class="n">6.27 ms</td><td class="n">5.13 ms</td><td class="n">4.88 ms</td><td class="n">6.83 ms</td></tr>
+<tr><td>Cloth, 100,489 particles</td><td class="n">53.2 ms</td><td class="n">43.0 ms</td><td class="n">39.0 ms</td><td class="n">54.3 ms</td></tr>
+</table>
+<p>For comparison, the port with all kernels (its own numbers, same GPU type): chain of 6 bodies 2.30 ms to 0.69 ms, cloth of
+1,089 particles 2.55 ms to 1.41 ms.</p>
+<ul>
+<li>Tests on the branch: 92 pass (Warp inference, NeIO and graph tests, CPU and CUDA devices, 877 s). The complete suite was not run on this branch.</li>
+<li>Accuracy on the CPU and on CUDA: within 4e-7 (direction) and 1e-6 (log step scale) of PyTorch in IEEE float32.</li>
+</ul>
+
+<h2>6. Decisions for you</h2>
+<ol>
+<li><b>Kernels around the network.</b> They are where the speed is. For NeIO deformable the port's kernels fit. For NeIO rigid
+they must be written again for the retrained method. Is that the next step?</li>
+<li><b>The switch.</b> <code>backend</code> on the solver with the values <code>"torch"</code> and <code>"warp"</code>. Or per
+optimizer, as in the port?</li>
+<li><b><code>NeRDStepper</code>.</b> Its network has attention, a normalizer and an integration step, which the layer does not
+have. Wire <code>BackboneMLP</code> first, in this branch or later?</li>
+<li><b>First use.</b> Is 100 s of compile time acceptable for an option that is off by default?</li>
+<li><b>Tile sizes.</b> Keep the port's measured numbers, or one default for all layer shapes?</li>
+<li><b>16-bit matrix products.</b> Warp documents <code>tile_matmul</code> for 16-bit floats. I did not measure it. Do you want
+that measured against PyTorch <code>fp16</code>?</li>
+</ol>
+
+<h2>7. Links</h2>
+<ul>
+<li>Pull request with the design chapter and the code: <a href="https://github.com/AnkaChan/newton-neural/pull/2">AnkaChan/newton-neural#2</a> (in your fork, stacked on the NeIO solver branch)</li>
+<li>Design chapter in that pull request: <code>notes/warp-inference/warp-inference.md</code></li>
+<li>NeIO solver, upstream: <a href="https://github.com/newton-physics/newton-neural/pull/2">newton-physics/newton-neural#2</a></li>
+</ul>
+</body></html>
