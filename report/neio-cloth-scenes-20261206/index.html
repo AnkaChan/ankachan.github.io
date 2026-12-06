@@ -1,0 +1,49 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Cloth scenes of the training study on NeIO in newton-neural</title><style>
+:root{--fg:#1a1a1a;--mut:#666;--bd:#e3e3e3;--acc:#ff7043;--bg:#fafafa}
+*{box-sizing:border-box} body{font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+color:var(--fg);max-width:1100px;margin:0 auto;padding:32px 24px;background:#fff}
+h1{font-size:28px;margin:0 0 4px} h2{font-size:20px;margin:34px 0 8px;border-bottom:2px solid var(--acc);padding-bottom:4px}
+h3{font-size:16px;margin:20px 0 4px;color:#333} .sub{color:var(--mut);margin:0 0 18px}
+table{border-collapse:collapse;width:100%;margin:10px 0;font-size:13.5px}
+th,td{border:1px solid var(--bd);padding:6px 9px;text-align:left;vertical-align:top} th{background:var(--bg)}
+code{background:var(--bg);padding:1px 5px;border-radius:4px;font-size:13px}
+.note{background:var(--bg);border-left:3px solid var(--acc);padding:10px 14px;border-radius:0 8px 8px 0;margin:12px 0;font-size:14px}
+.wrap{overflow-x:auto} li{margin:2px 0} video{width:100%;border:1px solid var(--bd);border-radius:8px;background:#000}
+.ok{color:#1b7f3b;font-weight:600} .bad{color:#b3261e;font-weight:600} .wait{color:#8a6d00;font-weight:600}
+</style></head><body>
+<h1>Cloth scenes of the training study on NeIO in newton-neural</h1>
+<p class="sub">Request of 2026-12-06: run the cloth-on-body scenes, a robot manipulation scene and the other cloth scenes of the training study with <code>SolverNeIO</code> of newton-neural, and record them. Code: newton-neural upstream main <code>c4f5e01</code>, packaged deformable network (step 500,000, local frame). NVIDIA L40, Warp 1.17.0, PyTorch 2.11.0+cu128, Newton 1.8.0. <b>Page in progress: first version, 2026-12-06 12:00 PM PT.</b></p>
+<p class="note"><b>State now.</b> The robot scene runs and passes. The first garment sequence runs to the end, but the garment comes off the body at 2.2 s, where the PyTorch code of the study keeps it on with the same network. I am looking for the cause. The other scenes are running; this page gets each result when it is ready.</p>
+<h2>1. Robot manipulation: Newton's <code>cloth_franka</code></h2>
+<p>Newton's own example, unchanged: a Franka arm folds a T-shirt on a table (6,436 particles, centimetre units, 10 steps per frame). Only the cloth solver differs: where the example builds <code>SolverVBD</code>, it gets <code>SolverNeIO</code> with the same options. The robot data of the two robot scenes of the study is not on this machine, so this example stands in (your choice).</p>
+<div class="wrap"><table><tr><th>Arm</th><th>Run</th><th>Time per frame</th><th>Result</th></tr>
+<tr><td>Newton as shipped: <code>SolverVBD</code>, 5 iterations</td><td>600 frames, 10 steps per frame</td><td>15.3 ms</td><td><span class="ok">reaches the end, the test of the example passes</span></td></tr>
+<tr><td><code>SolverNeIO</code>, 5 iterations (the count of the example)</td><td>600 frames, 10 steps per frame</td><td>21.7 ms</td><td><span class="ok">reaches the end, the test of the example passes</span></td></tr>
+<tr><td><code>SolverNeIO</code>, 30 iterations</td><td>600 frames, 10 steps per frame</td><td>90.7 ms</td><td><span class="ok">reaches the end, the test of the example passes</span></td></tr>
+</table></div>
+<video src="cloth_franka.8bcd9d0e.mp4" controls loop muted playsinline preload="metadata"></video>
+<p>All options that the example gives to <code>SolverVBD</code> exist in <code>SolverNeIO</code>; none was dropped. The step is captured in a CUDA graph by the example's own capture.</p>
+<h2>2. Garment on a moving body: <code>cc_05_06</code> (first run, problem found)</h2>
+<p>Left: <code>SolverNeIO</code> in Newton. Right: the PyTorch code of the study with the same network (recorded on 2026-11-17). Jumpsuit of 7,808 particles on a dancing body, 15.6 s, time step 1/300 s, 30 iterations.</p><ul><li>Until 2.0 s the two runs look alike.</li><li>At 2.0 s to 2.3 s the dancer bends forward fast. In the Newton run the body goes through the cloth and the garment falls off. The run stays finite to the end.</li><li>Measured: in the PyTorch run no cloth vertex is deeper than 1.1 mm inside the body. In the Newton run 3 to 9 vertices are 3 to 6 mm inside from 0.3 s on (at the thigh), and 26 vertices at 2.0 s (the hem of one trouser leg, up to 21 mm).</li><li>This video is the first run, with cloth-cloth pairs found once per step. A second run that finds them before each iteration fails at the same moment, so that setting is not the cause.</li><li>Cause: not known yet. Checked and equal in both codes: contact stiffness and band (the median gap is 5.0 mm in both runs), friction values, the topological filter, the sign of the body distance.</li></ul>
+<video src="cc_05_06.9b18a83d.mp4" controls loop muted playsinline preload="metadata"></video>
+
+<h2>3. How a garment scene is built in Newton</h2>
+<ul><li><b>Garment:</b> one <code>add_cloth_mesh</code> with the rest shape, material and density of the sequence. The model holds the rest shape; the first state holds the start positions and velocities of the sequence. The network takes its rest frames from the model, as in the study code.</li><li><b>Body:</b> one static mesh shape (6,890 vertices). Before each step its points move to the body pose at the end of the step, and its point velocities are set. Newton's contact detection reads both, so friction acts on the motion of the cloth relative to the body surface. This is an existing Newton path; nothing was added to the solver.</li><li><b>Contact values:</b> stiffness, band, friction and the cloth-cloth settings are those of the sequence. <code>SolverNeIO</code> takes the mean of the shape value and the particle value, so the shape values are set to give the body values of the sequence.</li><li><b>Everything else:</b> the defaults of <code>SolverNeIO</code> (adaptive start, <code>tf32</code>, cubic contact law).</li></ul><p><b>Differences from the study code that I could not avoid</b> (each one is a choice you can overrule):</p><ul><li>The study code moves the body in 5 stages inside a step for four of the five sequences. Newton has no such stage; the body moves once per step.</li><li>The study code finds cloth-cloth pairs again when the truncation asks for it. Newton has no such schedule; the nearest one finds them before each iteration.</li><li>The study code searches the body surface without a distance limit. Here a particle finds the surface up to 10 cm away.</li><li>The contact buffers of the study code have no size limit. Here they hold 256 triangles per vertex and 512 edges per edge.</li></ul>
+
+<h2>4. Scenes and state</h2>
+
+<div class="wrap"><table><tr><th>Scene</th><th>Source</th><th>State</th></tr>
+<tr><td><code>cloth_franka</code></td><td>Newton example (robot)</td><td><span class="ok">done, section 1</span></td></tr>
+<tr><td><code>cc_05_06</code></td><td>garment on body, 7,808 particles</td><td><span class="bad">runs to the end, garment comes off; section 2</span></td></tr>
+<tr><td><code>cc_05_16</code>, <code>cc_05_08</code></td><td>garment on body, 8,410 and 20,832 particles</td><td><span class="wait">first run finite to the end; rerun and video in progress</span></td></tr>
+<tr><td><code>dlayers_00396</code>, <code>dlayers_00756</code></td><td>two garment layers on body, 23,059 and 38,195 particles</td><td><span class="wait">stop at the first call with <code>tf32</code>: the precision check of the network refuses (2.2 % and 2.8 % against a limit of 2 %). Running again with <code>fp32</code></span></td></tr>
+<tr><td><code>cloth_sphere</code></td><td>five sheets on a turning sphere, 13,005 particles</td><td><span class="wait">running</span></td></tr>
+<tr><td><code>hanging_sphere</code>, three materials</td><td>sheet held at two corners over a sphere</td><td><span class="wait">runs done, video in progress</span></td></tr>
+<tr><td><code>cloth_twist</code></td><td>Newton example; the mesh of the study's twist scene is not on this machine</td><td><span class="wait">stops with <code>tf32</code> at the precision check (3.3 %); running again with <code>fp32</code></span></td></tr>
+<tr><td><code>ct_robot_grasp</code>, <code>cloth_franka</code> of the study, <code>added_06_13</code>, <code>added_85_12</code>, <code>ct_00018</code>, <code>ct_00004</code>, <code>cc_144_02</code>, <code>cc_55_27</code>, the two sewn garments, the knife dress</td><td>study examples</td><td>not possible: their data is not on this machine</td></tr>
+</table></div>
+
+</body></html>
