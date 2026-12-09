@@ -1,0 +1,137 @@
+/* The style of the demo. All rules start with .neio-demo, so the file does not change the page around the demo. */
+
+.neio-demo {
+  --neio-text: #24262b;
+  --neio-muted: #6b6f78;
+  --neio-panel: rgba(255, 255, 255, 0.72);
+  --neio-border: #d6d4cd;
+  --neio-button: #ffffff;
+  --neio-button-hover: #f0efea;
+  --neio-accent: #2f6fed;
+  color: var(--neio-text);
+  font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+  max-width: 100%;
+}
+
+.neio-demo[data-theme="dark"] {
+  --neio-text: #e6e7ea;
+  --neio-muted: #9da2ae;
+  --neio-panel: rgba(20, 21, 26, 0.66);
+  --neio-border: #343742;
+  --neio-button: #22242c;
+  --neio-button-hover: #2c2f39;
+  --neio-accent: #6ea3ff;
+}
+
+.neio-demo .neio-stage {
+  position: relative;
+  aspect-ratio: 16 / 10;
+  max-height: 80vh;
+  width: 100%;
+  border: 1px solid var(--neio-border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.neio-demo .neio-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none; /* the demo handles touch drags; a drag on the canvas does not scroll the page */
+}
+
+.neio-demo .neio-canvas.neio-pulling {
+  cursor: grabbing;
+}
+
+.neio-demo .neio-readout,
+.neio-demo .neio-hint {
+  position: absolute;
+  left: 10px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: var(--neio-panel);
+  color: var(--neio-muted);
+  font-size: 12px;
+  pointer-events: none;
+}
+
+.neio-demo .neio-readout {
+  top: 10px;
+  white-space: pre;
+  font-family: ui-monospace, "SF Mono", Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.neio-demo .neio-readout:empty {
+  display: none;
+}
+
+.neio-demo .neio-hint {
+  bottom: 10px;
+}
+
+.neio-demo .neio-message {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  text-align: center;
+  background: var(--neio-panel);
+  color: var(--neio-text);
+}
+
+.neio-demo .neio-message[hidden] {
+  display: none;
+}
+
+.neio-demo.neio-failed .neio-controls,
+.neio-demo.neio-failed .neio-hint {
+  display: none;
+}
+
+.neio-demo .neio-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.neio-demo .neio-spacer {
+  flex: 1;
+}
+
+.neio-demo button,
+.neio-demo select {
+  font: inherit;
+  color: inherit;
+  background: var(--neio-button);
+  border: 1px solid var(--neio-border);
+  border-radius: 6px;
+  padding: 5px 12px;
+  cursor: pointer;
+}
+
+.neio-demo select {
+  padding: 5px 6px;
+  margin-left: 4px;
+}
+
+.neio-demo button:hover,
+.neio-demo select:hover {
+  background: var(--neio-button-hover);
+}
+
+.neio-demo button:focus-visible,
+.neio-demo select:focus-visible {
+  outline: 2px solid var(--neio-accent);
+  outline-offset: 1px;
+}
+
+.neio-demo label {
+  color: var(--neio-muted);
+}
