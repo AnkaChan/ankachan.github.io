@@ -20,7 +20,13 @@
   <link rel="stylesheet" href="static/css/fontawesome.all.min.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/jpswalsh/academicons@1/css/academicons.min.css">
   <link rel="stylesheet" href="static/css/index.css">
+  <link rel="stylesheet" href="static/css/bulma-carousel.min.css">
+  <link rel="stylesheet" href="static/css/bulma-slider.min.css">
+  <script src="https://ajax.googleapis.com/ajax/libs/jquery/3.5.1/jquery.min.js"></script>
   <script defer src="static/js/fontawesome.all.min.js"></script>
+  <script src="static/js/bulma-carousel.min.js"></script>
+  <script src="static/js/bulma-slider.min.js"></script>
+  <script src="static/js/index.js"></script>
 </head>
 <body>
 
@@ -97,6 +103,35 @@
       <h2 class="subtitle has-text-centered" style="margin-top: 1.5rem;">
         NeDO is trained without supervision on single-layer garments. It generalizes to multi-layer garments and other unseen scenes without retraining, with no penetrations.
       </h2>
+    </div>
+  </div>
+</section>
+
+<section class="hero is-small">
+  <div class="hero-body">
+    <div class="container is-max-desktop">
+      <div id="results-carousel" class="carousel results-carousel">
+        <div class="item">
+          <video poster="static/videos/5-layers-poster.webp" autoplay muted loop playsinline preload="metadata"><source src="static/videos/5-layers.mp4" type="video/mp4"></video>
+          <h2 class="subtitle has-text-centered">Five garment layers, trained on one.</h2>
+        </div>
+        <div class="item">
+          <video poster="static/videos/franka-poster.webp" autoplay muted loop playsinline preload="metadata"><source src="static/videos/franka.mp4" type="video/mp4"></video>
+          <h2 class="subtitle has-text-centered">Robotic manipulation.</h2>
+        </div>
+        <div class="item">
+          <video poster="static/videos/ball-cloth-poster.webp" autoplay muted loop playsinline preload="metadata"><source src="static/videos/ball-cloth.mp4" type="video/mp4"></video>
+          <h2 class="subtitle has-text-centered">Cloth on a turning sphere.</h2>
+        </div>
+        <div class="item">
+          <video poster="static/videos/ball-glass-poster.webp" autoplay muted loop playsinline preload="metadata"><source src="static/videos/ball-glass.mp4" type="video/mp4"></video>
+          <h2 class="subtitle has-text-centered">Shattering glass.</h2>
+        </div>
+        <div class="item">
+          <video poster="static/videos/rumba-poster.webp" autoplay muted loop playsinline preload="metadata"><source src="static/videos/rumba.mp4" type="video/mp4"></video>
+          <h2 class="subtitle has-text-centered">A dancing character in a multi-layer outfit.</h2>
+        </div>
+      </div>
     </div>
   </div>
 </section>
