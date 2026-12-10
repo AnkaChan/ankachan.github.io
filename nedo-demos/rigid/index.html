@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="robots" content="noindex,nofollow" />
+    <title>NeIO rigid bodies and articulations: interactive demo</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="css/demo.css" />
+    <style>
+      body {
+        margin: 0 auto;
+        padding: 24px 16px 48px;
+        max-width: 980px;
+        font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+        background: #f6f5f2;
+        color: #24262b;
+      }
+      h1 {
+        font-size: 22px;
+        margin: 0 0 4px;
+      }
+      p {
+        margin: 0 0 16px;
+        color: #6b6f78;
+      }
+      @media (prefers-color-scheme: dark) {
+        body {
+          background: #14151a;
+          color: #e6e7ea;
+        }
+        p {
+          color: #9da2ae;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <h1>NeIO rigid bodies and articulations</h1>
+    <p>The simulation runs in your browser on WebGPU.</p>
+    <div id="demo"></div>
+    <script type="module">
+      import { mountDemo } from "./js/demo.js";
+      window.demo = await mountDemo(document.querySelector("#demo"));
+    </script>
+  </body>
+</html>
