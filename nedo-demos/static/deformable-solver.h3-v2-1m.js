@@ -1,5 +1,6 @@
 import {makeTopology} from "./h3-v2.js";
-import{a as e,c as t,i as n,l as r,n as i,o as a,r as o,s,t as c,u as l}from"./deformable-demo.h3-v2-1m.js?v=ball2";var u={youngModulus:1e5,poissonRatio:.4,density:1e3,friction:.6,iterations:5,timestep:1/300,gravity:9.81,damping:`low`},d=8,f=262144,p=16,m=0,h=16,g=32,_=48,v=64,y=80,b=96,x=new Uint32Array(1),S=new Float32Array(x.buffer);function C(e){return x[0]=(e^(e&2147483648?2147483648:4294967295))>>>0,S[0]}function w(e,t,n,r,i){let a=Math.max(16,t+3&-4),o=e.createBuffer({label:r,size:a,usage:n});return i&&e.queue.writeBuffer(o,0,i),o}var T=class x{maxVtPairs;maxEePairs;device;mesh;weights;scene;params;grab={active:!1,vertex:4294967295,stiffness:0,radius:.045,target:[0,.5,0]};stepCount=0;positionVersion=0;resetGeneration=0;phase=`idle`;iterIndex=0;targetIterations=u.iterations;readbackPending=!1;latestDiag;restMinY;posBuf;restPosBuf;surfaceIdsBuf;surfaceFacesLocalBuf;surfVFaceRowPtrBuf;surfVFaceIdsBuf;uniformBuf;uniformAB=new ArrayBuffer(176);uniformU32=new Uint32Array(this.uniformAB);uniformF32=new Float32Array(this.uniformAB);topoUniformBuf;scalarsBuf;scalarsReadBuf;posReadBuf;indirectBuf;predRefitIndirectBuf;velBuf;inertialBuf;candidateBuf;snapshotRefBuf;bodyContactBuf;displacementBuf;fractionsBuf;elementIndicesBuf;inverseRestBuf;elementWeightsBuf;vertexMassBuf;cornerGradBuf;elementRowPtrBuf;elementCornersBuf;contactHeadsBuf;gradBuf;facesGlobalBuf;edgesGlobalBuf;surfTopoU32Buf;clustersBuf;primitiveOrderBuf;wgRefit;vtVBuf;vtFBuf;ee0Buf;ee1Buf;weightsBuf;graphRowPtrBuf;graphSrcBuf;lastGradBuf;lastUpdateBuf;rmsPartialBuf;hiddenBuf;norm1Buf;meanBuf;dirBuf;poolPartialBuf;pipelines;bgPrepareStep;bgFinishStep;bgDampVelocity;bgElasticity;bgMeasureStep;bgClothVT;bgClothEE;bgTetClothGather;bgVertexEnergy;bgRefitPos;bgRefitCand;bgUpdatePairs;bgEndPredictor;bgQueryG0;bgQueryEEG0;bgQueryVTG1;bgQueryEEG1;bgDatPrepare;bgDatPred;bgDatApplyPrepare;bgDatIter;bgApplyPredictor;bgDatPlanarVTFromPos;bgDatPlanarEEFromPos;bgDatPlanarVTFromCand;bgDatPlanarEEFromCand;bgRmsFinalize;bgNnEncode;bgNnCsrMean;bgNnBlockHeads;bgNnScale;bgNnPropose;allBuffers=[];numPoolGroups;wgVerts64;wgElastic64;wgTets64;wgNnEncode16;wgNnCsr4;sphereTurnBuf=new Float32Array(1);lastSphereTurn=0;static async create(e,t,n,r={}){let i=`table`in t?`manipulation`:`sphere`in t?`cloth`:`ball`,a=e.features.has(`shader-f16`),o=await c(e,i,a);const solver = new x(e,t,n,i,o,r);
+import {simTypes} from "./deformable-demo.h3-v2-1m.js?v=ball3";
+import{a as e,c as t,i as n,l as r,n as i,o as a,r as o,s,t as c,u as l}from"./deformable-demo.h3-v2-1m.js?v=ball3";var u={youngModulus:1e5,poissonRatio:.4,density:1e3,friction:.6,iterations:5,timestep:1/300,gravity:9.81,damping:`low`},d=8,f=262144,p=16,m=0,h=16,g=32,_=48,v=64,y=80,b=96,x=new Uint32Array(1),S=new Float32Array(x.buffer);function C(e){return x[0]=(e^(e&2147483648?2147483648:4294967295))>>>0,S[0]}function w(e,t,n,r,i){let a=Math.max(16,t+3&-4),o=e.createBuffer({label:r,size:a,usage:n});return i&&e.queue.writeBuffer(o,0,i),o}var T=class x{maxVtPairs;maxEePairs;device;mesh;weights;scene;params;grab={active:!1,vertex:4294967295,stiffness:0,radius:.045,target:[0,.5,0]};stepCount=0;positionVersion=0;resetGeneration=0;phase=`idle`;iterIndex=0;targetIterations=u.iterations;readbackPending=!1;latestDiag;restMinY;posBuf;restPosBuf;surfaceIdsBuf;surfaceFacesLocalBuf;surfVFaceRowPtrBuf;surfVFaceIdsBuf;uniformBuf;uniformAB=new ArrayBuffer(176);uniformU32=new Uint32Array(this.uniformAB);uniformF32=new Float32Array(this.uniformAB);topoUniformBuf;scalarsBuf;scalarsReadBuf;posReadBuf;indirectBuf;predRefitIndirectBuf;velBuf;inertialBuf;candidateBuf;snapshotRefBuf;bodyContactBuf;displacementBuf;fractionsBuf;elementIndicesBuf;inverseRestBuf;elementWeightsBuf;vertexMassBuf;cornerGradBuf;elementRowPtrBuf;elementCornersBuf;contactHeadsBuf;gradBuf;facesGlobalBuf;edgesGlobalBuf;surfTopoU32Buf;clustersBuf;primitiveOrderBuf;wgRefit;vtVBuf;vtFBuf;ee0Buf;ee1Buf;weightsBuf;graphRowPtrBuf;graphSrcBuf;lastGradBuf;lastUpdateBuf;rmsPartialBuf;hiddenBuf;norm1Buf;meanBuf;dirBuf;poolPartialBuf;pipelines;bgPrepareStep;bgFinishStep;bgDampVelocity;bgElasticity;bgMeasureStep;bgClothVT;bgClothEE;bgTetClothGather;bgVertexEnergy;bgRefitPos;bgRefitCand;bgUpdatePairs;bgEndPredictor;bgQueryG0;bgQueryEEG0;bgQueryVTG1;bgQueryEEG1;bgDatPrepare;bgDatPred;bgDatApplyPrepare;bgDatIter;bgApplyPredictor;bgDatPlanarVTFromPos;bgDatPlanarEEFromPos;bgDatPlanarVTFromCand;bgDatPlanarEEFromCand;bgRmsFinalize;bgNnEncode;bgNnCsrMean;bgNnBlockHeads;bgNnScale;bgNnPropose;allBuffers=[];numPoolGroups;wgVerts64;wgElastic64;wgTets64;wgNnEncode16;wgNnCsr4;sphereTurnBuf=new Float32Array(1);lastSphereTurn=0;static async create(e,t,n,r={}){let i=`table`in t?`manipulation`:`sphere`in t?`cloth`:`ball`,a=e.features.has(`shader-f16`),o=await c(e,i,a);const solver = new x(e,t,n,i,o,r);
 if (i === "ball") solver.guardVolume = await createVolumeGuard(solver);
 return solver;
 }constructor(t,r,s,c,l,d={}){this.device=t,this.mesh=r,this.weights=s,this.scene=c,this.pipelines=l;let m=`shell`in r;this.params={...u,...d},this.maxVtPairs=m?r.vertexCount>3200?196608:131072:65536,this.maxEePairs=m?r.vertexCount>3200?655360:524288:131072;let h=r.vertexCount,g=r.restPositions,_=1/0;for(let e=1;e<g.length;e+=3)g[e]<_&&(_=g[e]);this.restMinY=_;let v=m?r.shell:{indices:r.tets,inverseRest:r.tetDmInv,weights:r.tetVolume,rowPtr:r.vTetRowPtr,corners:r.vTetCorner},y=v.indices.length/4;this.wgElastic64=Math.ceil(y/64);let b=r.tetCount,x=r.surfaceFaceCount,S=r.surfaceEdgeCount,C=r.surfaceVertexCount;this.numPoolGroups=Math.ceil(h/16),this.wgVerts64=Math.ceil(h/64),this.wgTets64=Math.ceil(b/64),this.wgNnEncode16=this.numPoolGroups,this.wgNnCsr4=Math.ceil(h/4);let T=Math.log(s.initialScale);this.latestDiag={step:0,simTime:0,gradRms:0,vtPairs:0,eePairs:0,detections:0,invertedTets:0,lowestY:this.restMinY,maxSpeed:0,vtOverflow:!1,eeOverflow:!1,logScale:[T,T,T]};let E=e=>(this.allBuffers.push(e),e),D=GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST|GPUBufferUsage.COPY_SRC,O=GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST;this.uniformBuf=E(w(t,176,GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST,`simUniforms`)),this.scalarsBuf=E(w(t,112,D,`simScalars`)),this.scalarsReadBuf=E(w(t,112,GPUBufferUsage.MAP_READ|GPUBufferUsage.COPY_DST,`simScalarsRead`)),this.posReadBuf=E(w(t,h*12,GPUBufferUsage.MAP_READ|GPUBufferUsage.COPY_DST,`posRead`)),this.indirectBuf=E(w(t,112,GPUBufferUsage.STORAGE|GPUBufferUsage.INDIRECT|GPUBufferUsage.COPY_DST,`simIndirect`)),this.predRefitIndirectBuf=E(w(t,p,GPUBufferUsage.STORAGE|GPUBufferUsage.INDIRECT|GPUBufferUsage.COPY_DST,`predRefitIndirect`)),this.restPosBuf=E(w(t,h*12,O,`restPos`,g)),this.posBuf=E(w(t,h*12,D,`pos`,g)),this.velBuf=E(w(t,h*12,D,`vel`)),this.inertialBuf=E(w(t,h*12,D,`inertial`)),this.candidateBuf=E(w(t,h*12,D,`candidate`,g)),this.snapshotRefBuf=E(w(t,h*12,D,`snapshotRef`,g)),this.bodyContactBuf=E(w(t,h*24,D,`bodyContact`)),this.displacementBuf=E(w(t,h*12,D,`displacement`)),this.fractionsBuf=E(w(t,h*4,D,`fractions`)),this.elementIndicesBuf=E(w(t,v.indices.byteLength,O,`elementIndices`,v.indices)),this.inverseRestBuf=E(w(t,v.inverseRest.byteLength,O,`inverseRest`,v.inverseRest)),this.elementWeightsBuf=E(w(t,v.weights.byteLength,O,`elementWeights`,v.weights)),this.vertexMassBuf=E(w(t,h*4,O,`vertexMass`,r.vertexMass)),this.cornerGradBuf=E(w(t,y*48,D,`cornerGrad`)),this.elementRowPtrBuf=E(w(t,(h+1)*4,O,`vElemRowPtr`,v.rowPtr)),this.elementCornersBuf=E(w(t,v.corners.byteLength,O,`elementCorners`,v.corners)),this.contactHeadsBuf=E(w(t,h*4,O,`contactHeads`));let k=E(w(t,f*16,GPUBufferUsage.STORAGE,`contactContributions`));this.gradBuf=E(w(t,h*12,D,`grad`)),this.surfaceIdsBuf=E(w(t,C*4,O,`surfaceIds`,r.surfaceIds)),this.surfaceFacesLocalBuf=E(w(t,x*12,O|GPUBufferUsage.INDEX,`surfaceFacesLocal`,r.surfaceFacesLocal)),this.surfVFaceRowPtrBuf=E(w(t,(C+1)*4,O,`surfVFaceRowPtr`,r.surfVFaceRowPtr)),this.surfVFaceIdsBuf=E(w(t,x*12,O,`surfVFaceIds`,r.surfVFaceIds)),this.facesGlobalBuf=E(w(t,x*12,O,`facesGlobal`,r.surfaceFacesGlobal)),this.edgesGlobalBuf=E(w(t,S*8,O,`edgesGlobal`,r.surfaceEdgesGlobal));let A=0+r.surfaceIds.length,j=A+r.surfaceFacesLocal.length,M=j+r.surfaceEdgesLocal.length,N=M+r.surfAdjRowPtr.length,P=N+r.surfAdjNeighbors.length,F=P+r.edgeOppsLocal.length,I=new Uint32Array(F);I.set(r.surfaceIds,0),I.set(r.surfaceFacesLocal,A),I.set(r.surfaceEdgesLocal,j),I.set(r.surfAdjRowPtr,M),I.set(r.surfAdjNeighbors,N),I.set(r.edgeOppsLocal,P),this.surfTopoU32Buf=E(w(t,F*4,O,`surfTopoU32`,I)),this.topoUniformBuf=E(w(t,32,GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST,`topoUniforms`,new Uint32Array([0,A,j,M,N,P,0,0])));let L=Math.ceil(x/64)+Math.ceil(S/64);this.wgRefit=Math.max(this.wgVerts64,L);let R=new Uint32Array(x+S+C);R.set(o(g,r.surfaceFacesGlobal,3)),R.set(o(g,r.surfaceEdgesGlobal,2),x),R.set(o(g,r.surfaceIds,1),x+S),this.primitiveOrderBuf=E(w(t,R.byteLength,O,`primitiveOrder`,R)),this.clustersBuf=E(w(t,L*i,D,`collisionClusters`)),this.vtVBuf=E(w(t,this.maxVtPairs*4,D,`vtV`)),this.vtFBuf=E(w(t,this.maxVtPairs*4,D,`vtF`)),this.ee0Buf=E(w(t,this.maxEePairs*4,D,`ee0`)),this.ee1Buf=E(w(t,this.maxEePairs*4,D,`ee1`));let z=t.features.has(`shader-f16`),B=s.weights;if(s.isF16)z||(B=n(B));else{let t=a(B);B=z?e(t):t}let V=h*96*(z?2:4);
@@ -15,6 +16,7 @@ this.bgPrepareStep=U(H.pPrepareStep,0,[[0,this.uniformBuf],[1,this.scalarsBuf],[
 // The elastic energy stays finite through inversion. Project only heavily
 // compressed tets before committing a step, including the first impact after release.
 const volumeGuardShader = `
+${simTypes}
 @group(0) @binding(0) var<storage, read> src: array<f32>;
 @group(0) @binding(1) var<storage, read_write> dst: array<f32>;
 @group(0) @binding(2) var<storage, read> row: array<u32>;
@@ -23,6 +25,8 @@ const volumeGuardShader = `
 @group(0) @binding(5) var<storage, read> restVolume: array<f32>;
 @group(0) @binding(6) var<storage, read> mass: array<f32>;
 @group(0) @binding(7) var<storage, read> previous: array<f32>;
+@group(0) @binding(8) var<uniform> sim: SimUniforms;
+@group(0) @binding(9) var<storage, read> velocity: array<f32>;
 
 fn position(i: u32) -> vec3f {
     return vec3f(src[3u*i], src[3u*i+1u], src[3u*i+2u]);
@@ -84,6 +88,39 @@ fn oldPosition(i: u32) -> vec3f {
     return vec3f(previous[3u*i], previous[3u*i+1u], previous[3u*i+2u]);
 }
 
+// Internal forces should not cancel gravity after a fast drag. In free flight
+// restore the vertical center-of-mass step without changing the deformation.
+var<workgroup> flight: array<vec3f, 128>;
+@compute @workgroup_size(128)
+fn free_flight(@builtin(local_invocation_index) lane: u32) {
+    var error = 0.0;
+    var totalMass = 0.0;
+    var lowest = 1e9;
+    for (var i = lane; i < sim.vertexCount; i += 128u) {
+        let y = 3u*i + 1u;
+        let dy = sim.dt * (velocity[y] - sim.gravity * sim.dt) / (1.0 + sim.massDamping * sim.dt);
+        error += mass[i] * (dy - (dst[y] - previous[y]));
+        totalMass += mass[i];
+        lowest = min(lowest, min(previous[y], dst[y]));
+    }
+    flight[lane] = vec3f(error, totalMass, lowest);
+    workgroupBarrier();
+    for (var stride = 64u; stride > 0u; stride /= 2u) {
+        if (lane < stride) {
+            let a = flight[lane];
+            let b = flight[lane + stride];
+            flight[lane] = vec3f(a.xy + b.xy, min(a.z, b.z));
+        }
+        workgroupBarrier();
+    }
+    let sums = flight[0];
+    if (sums.z <= sim.bodyRadius) { return; }
+    let shift = max(sums.x / sums.y, sim.bodyRadius - sums.z);
+    for (var i = lane; i < sim.vertexCount; i += 128u) {
+        dst[3u*i + 1u] += shift;
+    }
+}
+
 `;
 
 async function createVolumeGuard(solver) {
@@ -104,6 +141,19 @@ async function createVolumeGuard(solver) {
     // The final optimizer iteration has finished using the displacement buffer.
     const forward = bind(candidateBuf, displacementBuf);
     const backward = bind(displacementBuf, candidateBuf);
+    const flight = await device.createComputePipelineAsync({
+        layout: "auto", compute: {module, entryPoint: "free_flight"}
+    });
+    const flightGroup = device.createBindGroup({
+        layout: flight.getBindGroupLayout(0),
+        entries: [
+            {binding: 1, resource: {buffer: candidateBuf}},
+            {binding: 6, resource: {buffer: vertexMassBuf}},
+            {binding: 7, resource: {buffer: solver.posBuf}},
+            {binding: 8, resource: {buffer: solver.uniformBuf}},
+            {binding: 9, resource: {buffer: solver.velBuf}}
+        ]
+    });
     return pass => {
         pass.setPipeline(pipeline);
         for (let pair = 0; pair < 4; ++pair) {
@@ -111,6 +161,11 @@ async function createVolumeGuard(solver) {
             pass.dispatchWorkgroups(wgVerts64);
             pass.setBindGroup(0, backward);
             pass.dispatchWorkgroups(wgVerts64);
+        }
+        if (!solver.grab.active) {
+            pass.setPipeline(flight);
+            pass.setBindGroup(0, flightGroup);
+            pass.dispatchWorkgroups(1);
         }
     };
 }
